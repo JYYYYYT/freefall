@@ -979,7 +979,7 @@ import Testing
 
         m.sayLive("Opening the search field")
         let b2 = m.bubble!
-        #expect(b2.revealed == shownBeforeUpdate)
+        #expect(Int(b2.revealed) == shownBeforeUpdate)
         #expect(b2.visible(at: now) == shownBeforeUpdate)
         #expect(b2.visible(at: now + 0.1) > shownBeforeUpdate)
         #expect(b2.visible(at: now + 1.0) == "Opening the search field".count)
@@ -988,7 +988,7 @@ import Testing
         now = 11.2
         m.sayLive("Opening the search field")
         let b3 = m.bubble!
-        #expect(b3.revealed == "Opening the search field".count)
+        #expect(b3.revealed == Double("Opening the search field".count))
         #expect(b3.visible(at: now) == "Opening the search field".count)
         #expect(!b3.expired(at: now + 2.5))
         #expect(b3.expired(at: now + 10.0))
@@ -1012,6 +1012,33 @@ import Testing
         #expect(b5.revealed == 390)
         #expect(b5.visible(at: now) == 390)
         #expect(b5.visible(at: now + 1.0) == 400)
+    }
+
+    @Test func liveSayBubbleAdvancesAcrossRapidUpdatesAndUnicodeScalarWindow() {
+        let m = BuddyModel()
+        var now = 10.0
+        m.clock = { now }
+
+        // Cumulative snapshots arriving every 10 ms (< 22 ms per char) must accumulate
+        // fractional progress instead of starving at 0 visible characters.
+        let full = "abcdefghijklmnopqrst"
+        for i in 1...full.count {
+            m.sayLive(String(full.prefix(i)))
+            if i < full.count { now += 0.010 }
+        }
+        let b1 = m.bubble!
+        #expect(b1.visible(at: now + 0.009) == 9)
+
+        // A 400-scalar window with combining marks has fewer than 400 Swift Characters,
+        // and must still use the sliding-overlap path instead of replaying from 0.
+        let combining = String(repeating: "a", count: 389) + String(repeating: "e\u{301}", count: 5)
+        now = 30.0
+        m.sayLive("x" + combining)
+        now = 32.0  // fully revealed (395 Characters, 400 Unicode scalars)
+        m.sayLive(combining + "z")
+        let b2 = m.bubble!
+        #expect(b2.visible(at: now) == 394)
+        #expect(b2.visible(at: now + 1.0) == 395)
     }
 
     @Test func keyboardLayoutResolvesNamedKeysToFixedCodes() {

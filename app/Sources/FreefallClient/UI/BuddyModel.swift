@@ -30,22 +30,28 @@ public final class BuddyModel: ObservableObject {
         public var text: String
         public var style: Style
         public var start: Double
-        /// Characters already visible when a streaming snapshot extends the
-        /// current bubble, so only the new tail animates instead of replaying
-        /// from character 0.
-        public var revealed: Int = 0
+        /// Fractional characters already revealed when a streaming snapshot
+        /// extends the current bubble, so rapid updates (< 22 ms apart) keep
+        /// advancing instead of truncating progress back to 0.
+        public var revealed: Double = 0
+        /// Fractional characters visible at `time` (type-on 22 ms per char, capped 0.9 s).
+        func progress(at time: Double) -> Double {
+            let total = Double(text.count)
+            guard style == .say else { return total }
+            let base = min(total, max(0, revealed))
+            let remaining = total - base
+            guard remaining > 0 else { return total }
+            let per = min(0.022, 0.9 / remaining)
+            return min(total, base + max(0, (time - start) / per))
+        }
         /// Characters visible at `time` (type-on 22 ms per char, capped 0.9 s).
         public func visible(at time: Double) -> Int {
-            guard style == .say else { return text.count }
-            let base = min(text.count, max(0, revealed))
-            let remaining = text.count - base
-            guard remaining > 0 else { return text.count }
-            let per = min(0.022, 0.9 / Double(remaining))
-            return min(text.count, base + max(0, Int((time - start) / per)))
+            Int(progress(at: time))
         }
         private var typedDuration: Double {
-            let remaining = max(0, text.count - min(text.count, max(0, revealed)))
-            return min(0.9, 0.022 * Double(remaining))
+            let total = Double(text.count)
+            let remaining = max(0, total - min(total, max(0, revealed)))
+            return min(0.9, 0.022 * remaining)
         }
         public func expired(at time: Double) -> Bool {
             guard style == .say else { return false }
@@ -172,11 +178,11 @@ public final class BuddyModel: ObservableObject {
         let now = clock()
         if let old = bubble, old.style == .say, !old.expired(at: now), !old.text.isEmpty {
             if text.hasPrefix(old.text) {
-                bubble = Bubble(text: text, style: .say, start: now, revealed: old.visible(at: now))
+                bubble = Bubble(text: text, style: .say, start: now, revealed: old.progress(at: now))
                 return
             }
-            if old.text.count >= 400, let overlap = Self.slidingOverlap(old: old.text, new: text) {
-                let already = max(0, old.visible(at: now) - (old.text.count - overlap))
+            if old.text.unicodeScalars.count >= 400, let overlap = Self.slidingOverlap(old: old.text, new: text) {
+                let already = max(0, old.progress(at: now) - Double(old.text.count - overlap))
                 bubble = Bubble(text: text, style: .say, start: now, revealed: already)
                 return
             }
